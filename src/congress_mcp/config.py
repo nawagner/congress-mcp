@@ -16,8 +16,23 @@ class Config:
     max_retries: int = 3
     retry_base_delay: float = 1.0
 
+    def get_api_key(self) -> str:
+        """Return the API key, falling back to the environment at call time.
+
+        On Cloudflare Workers the server is built before any secrets are
+        available (at deploy time, for the memory snapshot), so the key is
+        left empty there and read from ``CONGRESS_API_KEY`` per request.
+        """
+        api_key = self.api_key or os.environ.get("CONGRESS_API_KEY", "")
+        if not api_key:
+            raise ValueError(
+                "CONGRESS_API_KEY environment variable is required. "
+                "Get your API key at https://api.congress.gov/sign-up/"
+            )
+        return api_key
+
     @classmethod
-    def from_env(cls) -> "Config":
+    def from_env(cls, require_api_key: bool = True) -> "Config":
         """Load configuration from environment variables.
 
         Required:
@@ -31,11 +46,15 @@ class Config:
             CONGRESS_MAX_RETRIES: Max retry attempts on 429 rate limit (default: 3)
             CONGRESS_RETRY_BASE_DELAY: Base delay in seconds for exponential backoff (default: 1.0)
 
+        Args:
+            require_api_key: If False, allow CONGRESS_API_KEY to be unset now;
+                it is then read from the environment on each request.
+
         Raises:
-            ValueError: If CONGRESS_API_KEY is not set.
+            ValueError: If CONGRESS_API_KEY is not set and require_api_key is True.
         """
-        api_key = os.environ.get("CONGRESS_API_KEY")
-        if not api_key:
+        api_key = os.environ.get("CONGRESS_API_KEY", "")
+        if not api_key and require_api_key:
             raise ValueError(
                 "CONGRESS_API_KEY environment variable is required. "
                 "Get your API key at https://api.congress.gov/sign-up/"
