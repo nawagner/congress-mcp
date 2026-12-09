@@ -27,7 +27,8 @@ if _env_path.exists():
 CONGRESS = 118
 
 # Fields only present in the bill detail response, not in /law list items.
-ENRICHED_FIELDS = ("introducedDate", "sponsors", "policyArea", "textVersions", "actions")
+# (policyArea is left out: Congress.gov assigns it later, so a new law may lack it.)
+ENRICHED_FIELDS = ("introducedDate", "sponsors", "textVersions", "actions")
 
 needs_api_key = pytest.mark.skipif(
     not os.environ.get("CONGRESS_API_KEY"),
