@@ -15,6 +15,21 @@ except ImportError:
     FastMCP = Any  # type: ignore[misc, assignment]
 
 
+def _bill_detail_endpoint(item: dict[str, Any], congress: int) -> str:
+    """Build the detail endpoint for a law list item.
+
+    The /law list endpoints return the originating bills under ``bills``
+    (each with a nested ``laws`` entry such as ``{"number": "118-90",
+    "type": "Public Law"}``), and /law/{congress}/{type}/{number} returns that
+    same bill record under ``bill``. Enriching from the bill detail endpoint
+    gives identical data without having to parse the law number.
+    """
+    bill_congress = item.get("congress", congress)
+    bill_type = str(item.get("type", "")).lower()
+    bill_number = item.get("number", "")
+    return f"/bill/{bill_congress}/{bill_type}/{bill_number}"
+
+
 def register_law_tools(mcp: "FastMCP", config: Config) -> None:
     """Register all law-related tools with the MCP server."""
 
@@ -38,7 +53,9 @@ def register_law_tools(mcp: "FastMCP", config: Config) -> None:
         """List all laws enacted by a specific Congress with full details.
 
         Returns both public and private laws with originating bill info,
-        enactment dates, and text links.
+        enactment dates, and text links. Results are listed under ``bills``
+        (the bills that became law); each has a ``laws`` list giving the law
+        number (e.g. "118-90") and type ("Public Law" or "Private Law").
         """
         async with CongressClient(config) as client:
             params: dict[str, Any] = {}
@@ -55,16 +72,11 @@ def register_law_tools(mcp: "FastMCP", config: Config) -> None:
                 offset=offset,
             )
 
-            def build_endpoint(item: dict[str, Any]) -> str:
-                law_type = item.get("type", "").lower()
-                law_number = item.get("number", "")
-                return f"/law/{congress}/{law_type}/{law_number}"
-
             return await client.enrich_list_response(
                 response,
-                result_key="laws",
-                detail_key="law",
-                build_endpoint=build_endpoint,
+                result_key="bills",
+                detail_key="bill",
+                build_endpoint=lambda item: _bill_detail_endpoint(item, congress),
             )
 
     @mcp.tool(annotations=READONLY_ANNOTATIONS)
@@ -93,6 +105,9 @@ def register_law_tools(mcp: "FastMCP", config: Config) -> None:
         Law types:
         - pub: Public Law - laws that affect the general public
         - priv: Private Law - laws that affect specific individuals or entities
+
+        Results are listed under ``bills`` (the bills that became law); each has
+        a ``laws`` list giving the law number (e.g. "118-90") and type.
         """
         async with CongressClient(config) as client:
             params: dict[str, Any] = {}
@@ -109,15 +124,11 @@ def register_law_tools(mcp: "FastMCP", config: Config) -> None:
                 offset=offset,
             )
 
-            def build_endpoint(item: dict[str, Any]) -> str:
-                law_number = item.get("number", "")
-                return f"/law/{congress}/{law_type}/{law_number}"
-
             return await client.enrich_list_response(
                 response,
-                result_key="laws",
-                detail_key="law",
-                build_endpoint=build_endpoint,
+                result_key="bills",
+                detail_key="bill",
+                build_endpoint=lambda item: _bill_detail_endpoint(item, congress),
             )
 
     @mcp.tool(annotations=READONLY_ANNOTATIONS)
