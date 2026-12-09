@@ -234,28 +234,30 @@ class CongressClient:
     ) -> list[dict[str, Any] | None]:
         """Fetch multiple detail endpoints concurrently.
 
+        Every endpoint is fetched; ``max_concurrent`` only bounds how many
+        requests are in flight at once.
+
         Args:
             endpoints: List of API endpoint paths to fetch
-            max_concurrent: Maximum number of concurrent requests (default: 25)
+            max_concurrent: Maximum number of requests in flight at once (default: 25)
 
         Returns:
-            List of responses (None for failed requests)
+            List of responses in the same order as ``endpoints`` (None for failed requests)
         """
-        # Limit to max_concurrent endpoints
-        endpoints_to_fetch = endpoints[:max_concurrent]
+        semaphore = asyncio.Semaphore(max(1, max_concurrent))
 
         async def safe_get(endpoint: str) -> dict[str, Any] | None:
             """Fetch endpoint, returning None on expected errors."""
-            try:
-                return await self.get(endpoint)
-            except (RateLimitError, AuthenticationError):
-                raise
-            except (CongressAPIError, httpx.HTTPError) as exc:
-                logger.warning("Detail fetch failed for %s: %s", endpoint, exc)
-                return None
+            async with semaphore:
+                try:
+                    return await self.get(endpoint)
+                except (RateLimitError, AuthenticationError):
+                    raise
+                except (CongressAPIError, httpx.HTTPError) as exc:
+                    logger.warning("Detail fetch failed for %s: %s", endpoint, exc)
+                    return None
 
-        tasks = [safe_get(endpoint) for endpoint in endpoints_to_fetch]
-        results = await asyncio.gather(*tasks)
+        results = await asyncio.gather(*(safe_get(endpoint) for endpoint in endpoints))
 
         return list(results)
 
@@ -274,7 +276,8 @@ class CongressClient:
             result_key: Key containing the list items (e.g., "hearings")
             detail_key: Key in detail response containing the item data (e.g., "hearing")
             build_endpoint: Function that takes a list item and returns the detail endpoint
-            max_concurrent: Maximum concurrent detail fetches (default: 25)
+            max_concurrent: Maximum detail requests in flight at once (default: 25).
+                Every item is enriched regardless of this value.
 
         Returns:
             The list response with items enriched with detail data
@@ -284,7 +287,7 @@ class CongressClient:
             return list_response
 
         # Build endpoints for each item
-        endpoints = [build_endpoint(item) for item in items[:max_concurrent]]
+        endpoints = [build_endpoint(item) for item in items]
 
         # Fetch all details concurrently
         details = await self.fetch_details_concurrent(endpoints, max_concurrent)
@@ -303,15 +306,13 @@ class CongressClient:
         # Merge detail data into list items
         enriched_items = []
         failed_endpoints: list[str] = []
-        for i, item in enumerate(items):
-            if i < len(endpoints) and endpoints[i] in detail_map:
+        for item, endpoint in zip(items, endpoints, strict=True):
+            if endpoint in detail_map:
                 # Merge detail data into the item (detail data takes precedence)
-                enriched_item = {**item, **detail_map[endpoints[i]]}
+                enriched_items.append({**item, **detail_map[endpoint]})
             else:
-                enriched_item = item
-                if i < len(endpoints):
-                    failed_endpoints.append(endpoints[i])
-            enriched_items.append(enriched_item)
+                enriched_items.append(item)
+                failed_endpoints.append(endpoint)
 
         # Return updated response
         list_response[result_key] = enriched_items

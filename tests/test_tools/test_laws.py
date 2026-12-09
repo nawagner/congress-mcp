@@ -105,3 +105,12 @@ async def test_get_law_returns_bill(client: Client):
     assert {"number": "118-90", "type": "Public Law"} in bill["laws"]
     assert bill["type"] == "S"
     assert bill["number"] == "3764"
+
+
+@needs_api_key
+async def test_list_laws_enriches_past_concurrency_limit(client: Client):
+    """Items beyond max_concurrent (25) are enriched too, not silently skipped (#19)."""
+    result = await client.call_tool("list_laws", {"congress": CONGRESS, "limit": 30})
+    data = parse_result(result)
+    assert len(data["bills"]) == 30
+    assert_enriched(data)
