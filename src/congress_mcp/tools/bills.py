@@ -15,9 +15,9 @@ try:
 except ImportError:
     FastMCP = Any  # type: ignore[misc, assignment]
 
-# search_bills sends bill detail requests in batches of at most this many.
-# CongressClient.fetch_details_concurrent silently drops endpoints beyond its
-# max_concurrent argument (issue #19), so larger batches would skip bills.
+# search_bills sends bill detail requests in batches of at most this many, so
+# it never fetches details for more candidates than max_scan or max_matches
+# can still use.
 _DETAIL_BATCH_SIZE = 25
 
 
@@ -88,9 +88,7 @@ class _BillSearch:
         ]
         # RateLimitError and AuthenticationError propagate; other failures
         # come back as None.
-        details = await self.client.fetch_details_concurrent(
-            endpoints, max_concurrent=len(endpoints)
-        )
+        details = await self.client.fetch_details_concurrent(endpoints)
         self.detail_fetches += len(batch)
         self.bills_scanned += len(batch)
         for bill, endpoint, detail in zip(batch, endpoints, details, strict=True):
