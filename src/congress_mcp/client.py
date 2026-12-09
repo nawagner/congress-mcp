@@ -257,7 +257,17 @@ class CongressClient:
                     logger.warning("Detail fetch failed for %s: %s", endpoint, exc)
                     return None
 
-        results = await asyncio.gather(*(safe_get(endpoint) for endpoint in endpoints))
+        tasks = [asyncio.create_task(safe_get(endpoint)) for endpoint in endpoints]
+        try:
+            results = await asyncio.gather(*tasks)
+        except BaseException:
+            # A RateLimitError/AuthenticationError (or cancellation) ends the
+            # whole fetch: stop the queued requests instead of letting them keep
+            # hitting the API after the client is closed.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
 
         return list(results)
 
