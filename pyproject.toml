@@ -33,6 +33,13 @@ dev = [
     "mypy>=1.8.0",
 ]
 
+[dependency-groups]
+# Tooling for deploying to Cloudflare Workers (see wrangler.jsonc)
+worker = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
+
 [project.scripts]
 congress-mcp = "congress_mcp.server:main"
 

@@ -119,6 +119,45 @@ congress-mcp
 fastmcp run src/congress_mcp/server.py
 ```
 
+### Deploying to Cloudflare Workers
+
+The server runs on [Cloudflare Python Workers](https://developers.cloudflare.com/workers/languages/python/).
+The Worker entry point is `src/worker.py`. It serves MCP over Streamable HTTP at `/mcp` in stateless
+mode. Configuration is in `wrangler.jsonc`. The vendored Python packages are pinned in `pylock.toml`.
+
+Requirements: [uv](https://docs.astral.sh/uv/) 0.13.4 or newer, Node.js, and the Wrangler CLI
+(`npm install -g wrangler`).
+
+```bash
+# Log in to Cloudflare (first time only)
+npx wrangler login
+```
+
+```bash
+# Store your Congress.gov API key as a Worker secret (first time only)
+npx wrangler secret put CONGRESS_API_KEY
+```
+
+```bash
+# Run locally at http://localhost:8787/mcp (reads CONGRESS_API_KEY from a .dev.vars file)
+uv run --group worker pywrangler dev
+```
+
+```bash
+# Deploy
+uv run --group worker pywrangler deploy
+```
+
+After deploying, point clients at `https://congress-mcp.<your-subdomain>.workers.dev/mcp`.
+
+Platform notes:
+
+- **Use the Workers Paid plan ($5/month).** The Free plan caps each request at 10 ms of CPU time
+  and 50 outbound subrequests. A Python MCP request is likely to exceed that CPU cap. `search_bills`
+  with `policy_area` can make up to `max_scan` (default 250) API calls in a single request.
+- `pywrangler sync` vendors packages into `python_modules/`. To pick up new dependency versions,
+  run `uv run --group worker pywrangler sync --upgrade` and commit the updated `pylock.toml`.
+
 ## Example Queries
 
 ### Bills

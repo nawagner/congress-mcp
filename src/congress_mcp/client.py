@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -15,6 +16,18 @@ from .exceptions import (
     NotFoundError,
     RateLimitError,
 )
+
+
+# Optional factory for the httpx transport used by every CongressClient.
+# Hosts without socket access (Cloudflare Workers) install one that sends
+# requests through the platform's fetch() API. None means httpx's default.
+_transport_factory: Callable[[], httpx.AsyncBaseTransport] | None = None
+
+
+def set_transport_factory(factory: Callable[[], httpx.AsyncBaseTransport] | None) -> None:
+    """Set the httpx transport factory used by all new CongressClient instances."""
+    global _transport_factory
+    _transport_factory = factory
 
 
 class CongressClient:
@@ -36,6 +49,7 @@ class CongressClient:
             base_url=self.config.base_url,
             timeout=self.config.timeout,
             headers={"Accept": "application/json"},
+            transport=_transport_factory() if _transport_factory else None,
         )
         return self
 
@@ -76,7 +90,7 @@ class CongressClient:
             raise RuntimeError("Client not initialized. Use 'async with' context manager.")
 
         params = dict(params) if params else {}
-        params["api_key"] = self.config.api_key
+        params["api_key"] = self.config.get_api_key()
         params["format"] = "json"
 
         if limit is not None:
